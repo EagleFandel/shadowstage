@@ -1546,10 +1546,12 @@
       ctx.fillRect(tableX - 100, ground - 35, 8, 35);
       ctx.fillRect(tableX + 92, ground - 35, 8, 35);
 
-      // 武松坐在桌后
-      wusong.x = tableX;
-      wusong.y = ground - 70;
-      wusong.render(ctx);
+      // 武松坐在桌后 (act 1 时 wusong 可能为 null，guard)
+      if (wusong) {
+        wusong.x = tableX;
+        wusong.y = ground - 70;
+        wusong.render(ctx);
+      }
 
       // 桌上的酒碗 (QTE 中心指示)
       ctx.fillStyle = '#0A0A0A';
