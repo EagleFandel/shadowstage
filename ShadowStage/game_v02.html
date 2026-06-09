@@ -1,0 +1,1648 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <base target="_self">
+  <title>ShadowStage - 皮影戏手柄游戏 (v0.2 4 幕)</title>
+  <link href="https://fonts.googleapis.com/css2?family=ZCOOL+QingKe+HuangYou&family=Noto+Sans+SC:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      /* 幕布 */
+      --curtain-base: #2D0A0A;
+      --curtain-mid: #4A0F0F;
+      --curtain-light: #6B1515;
+      /* 灯光 */
+      --light-core: #FFD700;
+      --light-mid: #F5A623;
+      --light-rim: #1A0F00;
+      --light-moon: #E8F0FF;
+      --light-fire: #FF6B35;
+      /* 剪影 */
+      --silhouette: #0A0A0A;
+      --silhouette-soft: #1A1A1A;
+      --silhouette-straw: #8B7E5C;
+      /* 血液/伤害 */
+      --blood: #CC0000;
+      --blood-light: #FF4444;
+      /* 操纵杆 */
+      --rod: #8B6914;
+      /* 墨色 */
+      --ink-deep: #2D2D2D;
+      --ink-mid: #4D4D4D;
+      --ink-light: #6B6B6B;
+      /* UI */
+      --ui-muted: rgba(255, 245, 224, 0.4);
+      --ui-bright: rgba(255, 245, 224, 0.85);
+      /* 间距 */
+      --space-xs: 4px;
+      --space-sm: 8px;
+      --space-md: 16px;
+      --space-lg: 24px;
+      --space-xl: 32px;
+      --space-2xl: 48px;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Noto Sans SC', sans-serif;
+      background: var(--curtain-base);
+      color: var(--ui-bright);
+    }
+    #stage {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      background: radial-gradient(ellipse at center, var(--curtain-light) 0%, var(--curtain-mid) 40%, var(--curtain-base) 100%);
+      cursor: none;
+    }
+    #ui {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 18;
+    }
+
+    /* 幕布合拢转场 */
+    #curtain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 20;
+      display: flex;
+      transition: none;
+    }
+    .curtain-half {
+      flex: 1;
+      background:
+        linear-gradient(90deg, var(--curtain-base) 0%, var(--curtain-mid) 30%, var(--curtain-light) 50%, var(--curtain-mid) 70%, var(--curtain-base) 100%),
+        repeating-linear-gradient(90deg, rgba(0,0,0,0.4) 0 6px, transparent 6px 18px);
+      background-blend-mode: multiply;
+      position: relative;
+      transform: translateX(0);
+      transition: transform 1200ms cubic-bezier(0.65, 0, 0.35, 1);
+    }
+    .curtain-half.left  { transform: translateX(-100%); }
+    .curtain-half.right { transform: translateX(100%); }
+    #curtain.open .curtain-half.left  { transform: translateX(-101%); }
+    #curtain.open .curtain-half.right { transform: translateX(101%); }
+    #curtain.closing .curtain-half.left  { transform: translateX(0); }
+    #curtain.closing .curtain-half.right { transform: translateX(0); }
+    #curtain.closed .curtain-half.left  { transform: translateX(-100%); }
+    #curtain.closed .curtain-half.right { transform: translateX(100%); }
+    .curtain-half::before {
+      content: "";
+      position: absolute;
+      top: 0; bottom: 0;
+      width: 20px;
+      background: linear-gradient(90deg, transparent, rgba(0,0,0,0.6), transparent);
+    }
+    .curtain-half.left::before  { right: 0; }
+    .curtain-half.right::before { left: 0; }
+    .curtain-valance {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 30px;
+      background: linear-gradient(180deg, #1A0505 0%, transparent 100%);
+      z-index: -1;
+      pointer-events: none;
+    }
+    .curtain-valance.bottom {
+      top: auto;
+      bottom: 0;
+      background: linear-gradient(0deg, #1A0505 0%, transparent 100%);
+    }
+
+    /* 念白字幕卡 */
+    #narration {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 25;
+      opacity: 0;
+      transition: opacity 400ms ease-in-out;
+    }
+    #narration.show { opacity: 1; }
+    .narration-card {
+      max-width: 760px;
+      padding: var(--space-2xl) var(--space-xl);
+      background: rgba(20, 5, 5, 0.85);
+      border: 1px solid rgba(245, 166, 35, 0.3);
+      border-radius: 4px;
+      text-align: center;
+      box-shadow: 0 0 60px rgba(0,0,0,0.6);
+    }
+    .narration-act {
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 36px;
+      letter-spacing: 16px;
+      color: var(--light-core);
+      margin-bottom: var(--space-md);
+      text-shadow: 0 0 20px var(--light-mid);
+    }
+    .narration-text {
+      font-size: 18px;
+      line-height: 2;
+      color: var(--ui-bright);
+      letter-spacing: 2px;
+    }
+    .narration-skip {
+      margin-top: var(--space-md);
+      font-size: 12px;
+      color: var(--ui-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .narration-skip .key { color: var(--light-core); }
+
+    /* 血条 / 状态 */
+    .health-bar {
+      position: absolute;
+      top: 24px;
+      width: 280px;
+      height: 12px;
+      background: rgba(0,0,0,0.6);
+      border: 1px solid rgba(245, 166, 35, 0.3);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .health-bar.left  { left: 24px; }
+    .health-bar.right { right: 24px; }
+    .health-bar-fill {
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, var(--blood), var(--blood-light));
+      transition: width 120ms ease-out;
+    }
+    .health-label {
+      position: absolute;
+      top: 8px;
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 18px;
+      letter-spacing: 4px;
+      color: var(--ui-bright);
+      text-shadow: 0 0 8px rgba(0,0,0,0.8);
+    }
+    .health-label.left  { left: 24px; }
+    .health-label.right { right: 24px; }
+
+    /* 第 1 幕 QTE UI */
+    #qte-ui {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      display: none;
+    }
+    #qte-ui.show { display: block; }
+    .qte-meter {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      width: 280px;
+      height: 280px;
+    }
+    .qte-ring {
+      fill: none;
+      stroke-width: 4;
+    }
+    .qte-ring.bg { stroke: rgba(245,166,35,0.15); }
+    .qte-ring.fg { stroke: var(--light-core); transition: stroke-dashoffset 80ms linear; }
+    .qte-hit-zone {
+      fill: none;
+      stroke: var(--blood-light);
+      stroke-width: 6;
+    }
+    .qte-bowl {
+      fill: var(--silhouette);
+      stroke: var(--rod);
+      stroke-width: 2;
+    }
+    .qte-wine {
+      fill: var(--light-core);
+      opacity: 0.6;
+    }
+    .qte-text {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 64px;
+      color: var(--light-core);
+      text-shadow: 0 0 20px var(--light-mid);
+      letter-spacing: 4px;
+    }
+    .qte-count {
+      position: absolute;
+      top: 70%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 28px;
+      color: var(--ui-bright);
+      letter-spacing: 8px;
+    }
+    .qte-hint {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      color: var(--ui-muted);
+      letter-spacing: 1px;
+    }
+    .qte-hint .key { color: var(--light-core); }
+
+    /* 幕次指示 */
+    .act-indicator {
+      position: absolute;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 14px;
+      letter-spacing: 8px;
+      color: var(--ui-muted);
+    }
+
+    /* 操纵杆提示 */
+    .rod-hint {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 32px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: var(--ui-muted);
+      letter-spacing: 1px;
+    }
+    .rod-hint .key { color: var(--light-core); }
+
+    /* 老虎动作提示 */
+    #tiger-action {
+      position: absolute;
+      top: 60px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 48px;
+      letter-spacing: 12px;
+      color: var(--light-core);
+      text-shadow: 0 0 30px var(--blood-light);
+      opacity: 0;
+      transition: opacity 200ms;
+    }
+    #tiger-action.show { opacity: 1; }
+
+    /* 断棒提示 */
+    #stick-broken {
+      position: absolute;
+      top: 30%;
+      left: 50%;
+      transform: translateX(-50%);
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 36px;
+      letter-spacing: 8px;
+      color: var(--blood-light);
+      text-shadow: 0 0 20px var(--blood);
+      opacity: 0;
+      transition: opacity 300ms;
+    }
+    #stick-broken.show { opacity: 1; }
+
+    /* 胜利/失败 */
+    .game-over {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 24px;
+      background: rgba(0,0,0,0.7);
+    }
+    .game-over.show { display: flex; }
+    .game-over h1 {
+      font-family: 'ZCOOL QingKe HuangYou', serif;
+      font-size: 80px;
+      letter-spacing: 12px;
+      color: var(--light-core);
+      text-shadow: 0 0 40px var(--light-mid);
+    }
+    .game-over p {
+      font-size: 16px;
+      color: var(--ui-muted);
+    }
+
+    /* 屏幕震动 */
+    #stage.shake { animation: shake 200ms; }
+    @keyframes shake {
+      0%,100% { transform: translate(0,0); }
+      25% { transform: translate(-2px, 1px); }
+      50% { transform: translate(2px, -1px); }
+      75% { transform: translate(-1px, 2px); }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <!-- 幕布转场 -->
+  <div id="curtain" class="open">
+    <div class="curtain-valance"></div>
+    <div class="curtain-half left"></div>
+    <div class="curtain-half right"></div>
+    <div class="curtain-valance bottom"></div>
+  </div>
+
+  <!-- 念白字幕 -->
+  <div id="narration">
+    <div class="narration-card">
+      <div class="narration-act" id="narration-act">第 一 幕</div>
+      <div class="narration-text" id="narration-text">话说这一日……</div>
+      <div class="narration-skip">按 <span class="key">空格</span> 跳过</div>
+    </div>
+  </div>
+
+  <div id="ui">
+    <div class="act-indicator" id="act-indicator">第 一 幕 · 酒店</div>
+    <div class="health-label left" id="label-left">武 松</div>
+    <div class="health-label right" id="label-right">老 虎</div>
+    <div class="health-bar left"><div class="health-bar-fill" id="wusong-hp"></div></div>
+    <div class="health-bar right"><div class="health-bar-fill" id="tiger-hp"></div></div>
+    <div id="tiger-action">扑</div>
+    <div id="stick-broken">哨 棒 折 矣！</div>
+    <div class="rod-hint" id="rod-hint">
+      <span><span class="key">A/D</span> 移动</span>
+      <span><span class="key">J</span> 攻击</span>
+      <span><span class="key">K</span> 重击</span>
+      <span><span class="key">W</span> 跳</span>
+    </div>
+    <div class="game-over" id="game-over">
+      <h1 id="result-text">武松胜</h1>
+      <p>按 <span style="color:var(--light-core)">R</span> 重新开始</p>
+    </div>
+  </div>
+
+  <!-- QTE UI (第 1 幕) -->
+  <div id="qte-ui">
+    <svg class="qte-meter" viewBox="-150 -150 300 300">
+      <circle class="qte-ring bg" cx="0" cy="0" r="130" />
+      <circle class="qte-ring fg" id="qte-ring" cx="0" cy="0" r="130"
+              stroke-dasharray="816.8" stroke-dashoffset="0"
+              transform="rotate(-90)" />
+      <path class="qte-hit-zone" id="qte-hit-zone" d="" />
+    </svg>
+    <div class="qte-text" id="qte-text">18</div>
+    <div class="qte-count" id="qte-count">碗</div>
+    <div class="qte-hint"><span class="key">J</span> 在黄色圈按 · 错则酒洒</div>
+  </div>
+
+  <script>
+  // ====================================================================
+  // ShadowStage v0.2 — 4 幕皮影戏游戏
+  // 幕次: 1 酒店 QTE / 2 山路(可后做) / 3 稻草人教学 / 4 打虎 boss
+  // ====================================================================
+
+  (function() {
+    'use strict';
+
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // ============== 输入 ==============
+    const keys = {};
+    const gamepad = { leftX: 0, leftY: 0, btnA: false, btnB: false, btnX: false, btnY: false };
+
+    window.addEventListener('keydown', e => {
+      // 阻止游戏控制键的默认行为 (Space/方向键/字母键)
+      if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyA','KeyD','KeyW','KeyS','KeyJ','KeyK','KeyR'].includes(e.code)) {
+        e.preventDefault();
+      }
+      keys[e.code] = true;
+      if (e.code === 'KeyR') restart();
+      if (e.code === 'Space') {
+        if (state.phase === 'NARRATION') skipNarration();
+      }
+    });
+    window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+    function pollGamepad() {
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = pads[0];
+      if (!gp) return;
+      const DEAD = 0.15;
+      gamepad.leftX = Math.abs(gp.axes[0]) > DEAD ? gp.axes[0] : 0;
+      gamepad.leftY = Math.abs(gp.axes[1]) > DEAD ? gp.axes[1] : 0;
+      gamepad.btnA = gp.buttons[0]?.pressed;
+      gamepad.btnB = gp.buttons[1]?.pressed;
+      gamepad.btnX = gp.buttons[2]?.pressed;
+      gamepad.btnY = gp.buttons[3]?.pressed;
+    }
+
+    function inputAxis() {
+      let x = 0, y = 0;
+      if (keys['KeyA'] || keys['ArrowLeft'])  x -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) x += 1;
+      if (keys['KeyW'] || keys['ArrowUp'])    y -= 1;
+      if (keys['KeyS'] || keys['ArrowDown'])  y += 1;
+      if (Math.abs(gamepad.leftX) > 0.1 || Math.abs(gamepad.leftY) > 0.1) {
+        x = gamepad.leftX;
+        y = gamepad.leftY;
+      }
+      return { x, y };
+    }
+    const inputAttack       = () => keys['KeyJ'] || gamepad.btnX;
+    const inputHeavyAttack  = () => keys['KeyK'] || gamepad.btnY;
+    const inputJump         = () => keys['KeyW'] || keys['ArrowUp'] || gamepad.btnA;
+
+    // ============== 状态机 ==============
+    // 阶段: BOOT → CURTAIN_CLOSING → NARRATION → CURTAIN_OPENING → PLAYING → ACT_END
+    const state = {
+      act: 1,             // 1..4
+      phase: 'BOOT',      // BOOT | CURTAIN_CLOSING | NARRATION | CURTAIN_OPENING | PLAYING | ACT_END
+      phaseTimer: 0,
+      result: null        // 'WIN' | 'LOSE' | null
+    };
+
+    const ACTS = [
+      { name: '酒店', sub: '三碗不过冈', type: 'QTE' },
+      { name: '山路', sub: '景阳冈道', type: 'SCROLL' },
+      { name: '稻草人', sub: '练手', type: 'TRAINING' },
+      { name: '打虎', sub: '景阳冈', type: 'BOSS' }
+    ];
+
+    const NARRATIONS = {
+      opening:  '话说这一日，夕阳西下，山东阳谷县出了一位好汉，姓武名松，排行第二，人称"武二郎"。',
+      afterAct1:'三碗不过冈！这酒家劝武松莫上山。武松不听，提了哨棒，独自向景阳冈去。',
+      afterAct2:'天色将晚，林间风起。那店家所言"大虫"，究竟是何物？',
+      afterAct3:'武松醉眼朦胧，瞧见一"大虫"，举棒便打——却原来是个稻草人。',
+      beforeAct4:'那真老虎蓦地跳将出来，扑将过来。武松一惊，酒都化作冷汗——',
+      victory:  '武松打虎的故事，自此传遍江湖。两千年后，又被一双手借 AI 之手，重演在屏幕上。',
+      defeat:   '武松力竭，魂归景阳冈。戏未完，待来者再续。'
+    };
+
+    // 幕布 DOM
+    const curtainEl = document.getElementById('curtain');
+    const narrationEl = document.getElementById('narration');
+    const narrationActEl = document.getElementById('narration-act');
+    const narrationTextEl = document.getElementById('narration-text');
+    const actIndicatorEl = document.getElementById('act-indicator');
+    const rodHintEl = document.getElementById('rod-hint');
+    const qteUiEl = document.getElementById('qte-ui');
+    const qteRingEl = document.getElementById('qte-ring');
+    const qteHitZoneEl = document.getElementById('qte-hit-zone');
+    const qteTextEl = document.getElementById('qte-text');
+    const qteCountEl = document.getElementById('qte-count');
+    const labelLeftEl = document.getElementById('label-left');
+    const labelRightEl = document.getElementById('label-right');
+    const tigerActionEl = document.getElementById('tiger-action');
+    const stickBrokenEl = document.getElementById('stick-broken');
+    const gameOverEl = document.getElementById('game-over');
+    const resultTextEl = document.getElementById('result-text');
+
+    function setActIndicator() {
+      const a = ACTS[state.act - 1];
+      actIndicatorEl.textContent = `第 ${cnNum(state.act)} 幕 · ${a.name}`;
+    }
+
+    function cnNum(n) {
+      return ['一','二','三','四','五','六','七','八','九','十'][n-1] || n;
+    }
+
+    function showNarration(act, text) {
+      narrationActEl.textContent = `第 ${cnNum(act)} 幕 · ${ACTS[act-1].name}`;
+      narrationTextEl.textContent = text;
+      narrationEl.classList.add('show');
+      state.phase = 'NARRATION';
+      state.phaseTimer = 0;
+    }
+
+    function skipNarration() {
+      if (state.phase !== 'NARRATION') return;
+      narrationEl.classList.remove('show');
+      openCurtain(() => {
+        startAct(state.act);
+      });
+    }
+
+    function openCurtain(cb) {
+      state.phase = 'CURTAIN_OPENING';
+      curtainEl.classList.remove('closed', 'closing');
+      curtainEl.classList.add('open');
+      setTimeout(() => {
+        if (cb) cb();
+      }, 1200);
+    }
+
+    function closeCurtain(cb) {
+      state.phase = 'CURTAIN_CLOSING';
+      curtainEl.classList.remove('open');
+      curtainEl.classList.add('closing');
+      setTimeout(() => {
+        curtainEl.classList.remove('closing');
+        curtainEl.classList.add('closed');
+        if (cb) cb();
+      }, 1200);
+    }
+
+    function transitionToAct(actNum) {
+      state.act = actNum;
+      setActIndicator();
+      // 关闭 QTE / 提示等
+      qteUiEl.classList.remove('show');
+      gameOverEl.classList.remove('show');
+      closeCurtain(() => {
+        // 显示念白 (开场 vs 幕间 vs 终幕)
+        let text;
+        if (actNum === 1) text = NARRATIONS.opening;
+        else if (actNum === 2) text = NARRATIONS.afterAct1;
+        else if (actNum === 3) text = NARRATIONS.afterAct2;
+        else if (actNum === 4) text = NARRATIONS.afterAct3;
+        showNarration(actNum, text);
+      });
+    }
+
+    function endGame(victory) {
+      state.result = victory ? 'WIN' : 'LOSE';
+      gameOverEl.classList.add('show');
+      resultTextEl.textContent = victory ? '武 松 胜' : '武 松 败';
+      closeCurtain(() => {
+        const text = victory ? NARRATIONS.victory : NARRATIONS.defeat;
+        narrationActEl.textContent = victory ? '尾 声' : '尾 声';
+        narrationTextEl.textContent = text;
+        narrationEl.classList.add('show');
+        // 终幕念白常驻，不自动消失
+      });
+    }
+
+    function restart() {
+      // 完整重启: 从第 1 幕重新开始
+      transitionToAct(1);
+    }
+
+    // ====================================================================
+    // Puppet 类 — 11 部件 (扩展自 v0.1 5 部件)
+    // ====================================================================
+    // 部件: head, chest, abdomen, upperArm[2], foreArm[2], hand[2], leg[2]
+    // ====================================================================
+
+    class Puppet {
+      constructor(opts = {}) {
+        this.x = opts.x || 0;
+        this.y = opts.y || 0;
+        this.vx = 0;
+        this.vy = 0;
+        this.facing = opts.facing || 1;
+        this.hp = opts.hp || 100;
+        this.maxHp = opts.hp || 100;
+        this.name = opts.name || 'puppet';
+        this.scale = opts.scale || 1;
+        this.attacking = false;
+        this.attackTimer = 0;
+        this.attackType = 'light';  // light | heavy
+        this.facingPose = 0;
+        this.hitFlash = 0;
+        this.drunk = 0;             // 0..1 醉态
+        this.stickBroken = false;   // 哨棒折断
+        this.stickLen = 1.0;        // 哨棒长度系数
+        this.action = 'idle';       // idle | walk | attack_light | attack_heavy | jump | hit | ko
+
+        // 11 部件 (本地坐标, 相对中心点)
+        // 参考 wiki shadow-puppet-anatomy
+        this.parts = {
+          head:      { x: 0,    y: -120 },
+          chest:     { x: 0,    y:  -60 },
+          abdomen:   { x: 0,    y:  -10 },
+          upperArmL: { x: -28,  y:  -55, rot: 0 },
+          upperArmR: { x:  28,  y:  -55, rot: 0 },
+          foreArmL:  { x: 0,    y:   30, rot: 0 },
+          foreArmR:  { x: 0,    y:   30, rot: 0 },
+          handL:     { x: 0,    y:   30 },
+          handR:     { x: 0,    y:   30 },
+          legL:      { x: -10,  y:   20 },
+          legR:      { x:  10,  y:   20 }
+        };
+      }
+
+      takeHit(dmg, kbX = 0) {
+        this.hp = Math.max(0, this.hp - dmg);
+        this.hitFlash = 1.0;
+        if (kbX) this.vx = kbX;
+        this.action = 'hit';
+        setTimeout(() => { if (this.action === 'hit') this.action = 'idle'; }, 200);
+        return this.hp === 0;
+      }
+
+      isDead() { return this.hp <= 0; }
+
+      breakStick() {
+        if (this.name === 'wusong' && !this.stickBroken) {
+          this.stickBroken = true;
+          this.stickLen = 0.45;
+          stickBrokenEl.classList.add('show');
+          setTimeout(() => stickBrokenEl.classList.remove('show'), 1500);
+        }
+      }
+
+      getWorldParts() {
+        const f = this.facing;
+        const breath = Math.sin(Date.now() / 400) * 2;
+        // 计算摇杆角度 (用于挥手动作)
+        const t = Date.now() / 1000;
+        const walkSwing = this.action === 'walk' ? Math.sin(t * 8) * 0.3 : 0;
+        const attackSwing = this.attacking ? -1.2 : 0;
+        // 右手: 攻击时向前挥
+        const rArmRot = attackSwing + (this.action === 'walk' ? Math.sin(t * 8) * 0.3 : 0);
+        const lArmRot = walkSwing;
+
+        // 老虎: 蓄力时弓背
+        const hunch = (this.name === 'tiger' && this.windup) ? 20 : 0;
+
+        // 老虎跳跃扑 (POUNCE 状态)
+        const pounceJump = (this.name === 'tiger' && this.pounceY) ? this.pounceY : 0;
+
+        return {
+          head: {
+            x: this.x + this.parts.head.x * f,
+            y: this.y + this.parts.head.y + breath - hunch - pounceJump,
+            r: 22
+          },
+          chest: {
+            x: this.x + this.parts.chest.x * f,
+            y: this.y + this.parts.chest.y - hunch - pounceJump,
+            rx: 24, ry: 28
+          },
+          abdomen: {
+            x: this.x + this.parts.abdomen.x * f,
+            y: this.y + this.parts.abdomen.y - hunch - pounceJump,
+            rx: 20, ry: 30
+          },
+          // 肩
+          shoulderL: { x: this.x + this.parts.upperArmL.x * f, y: this.y + this.parts.upperArmL.y - hunch - pounceJump },
+          shoulderR: { x: this.x + this.parts.upperArmR.x * f, y: this.y + this.parts.upperArmR.y - hunch - pounceJump },
+          // 肘 (前臂起点)
+          elbowL: (() => {
+            const sx = this.x + this.parts.upperArmL.x * f;
+            const sy = this.y + this.parts.upperArmL.y - hunch - pounceJump;
+            return { x: sx + Math.sin(lArmRot) * 30, y: sy + Math.cos(lArmRot) * 30 };
+          })(),
+          elbowR: (() => {
+            const sx = this.x + this.parts.upperArmR.x * f;
+            const sy = this.y + this.parts.upperArmR.y - hunch - pounceJump;
+            return { x: sx + Math.sin(rArmRot) * 30, y: sy + Math.cos(rArmRot) * 30 };
+          })(),
+          // 手
+          handL: (() => {
+            const sx = this.x + this.parts.upperArmL.x * f;
+            const sy = this.y + this.parts.upperArmL.y - hunch - pounceJump;
+            const ex = sx + Math.sin(lArmRot) * 30;
+            const ey = sy + Math.cos(lArmRot) * 30;
+            return { x: ex + Math.sin(lArmRot) * 25, y: ey + Math.cos(lArmRot) * 25 };
+          })(),
+          handR: (() => {
+            const sx = this.x + this.parts.upperArmR.x * f;
+            const sy = this.y + this.parts.upperArmR.y - hunch - pounceJump;
+            const ex = sx + Math.sin(rArmRot) * 30;
+            const ey = sy + Math.cos(rArmRot) * 30;
+            return { x: ex + Math.sin(rArmRot) * 25, y: ey + Math.cos(rArmRot) * 25 };
+          })(),
+          // 腿
+          hipL: { x: this.x + this.parts.legL.x * f, y: this.y + this.parts.legL.y - hunch - pounceJump },
+          hipR: { x: this.x + this.parts.legR.x * f, y: this.y + this.parts.legR.y - hunch - pounceJump },
+          kneeL: { x: this.x + (this.parts.legL.x) * f, y: this.y + this.parts.legL.y + 35 - pounceJump },
+          kneeR: { x: this.x + (this.parts.legR.x) * f, y: this.y + this.parts.legR.y + 35 - pounceJump },
+          footL: (() => {
+            const lx = this.x + (this.parts.legL.x - 5) * f;
+            const ly = this.y + this.parts.legL.y + 70 - pounceJump;
+            return { x: lx, y: ly };
+          })(),
+          footR: (() => {
+            const lx = this.x + (this.parts.legR.x + 5) * f;
+            const ly = this.y + this.parts.legR.y + 70 - pounceJump;
+            return { x: lx, y: ly };
+          })()
+        };
+      }
+
+      render(ctx) {
+        const p = this.getWorldParts();
+        const fill = this.hitFlash > 0 ? `rgba(255, 255, 255, ${this.hitFlash})` : '#0A0A0A';
+        if (this.hitFlash > 0) this.hitFlash = Math.max(0, this.hitFlash - 0.05);
+
+        ctx.save();
+        ctx.fillStyle = fill;
+        const isTiger = this.name === 'tiger';
+        const isStraw = this.name === 'strawman';
+        // 描边: 老虎暖红 / 稻草人草色
+        ctx.strokeStyle = isTiger ? '#6B1515' : (isStraw ? '#8B7E5C' : fill);
+        ctx.lineWidth = isTiger ? 3 * this.scale : (isStraw ? 4 * this.scale : 5 * this.scale);
+        ctx.lineCap = 'round';
+
+        // 腿 (双线)
+        ctx.beginPath();
+        ctx.moveTo(p.hipL.x, p.hipL.y);
+        ctx.lineTo(p.kneeL.x, p.kneeL.y);
+        ctx.lineTo(p.footL.x, p.footL.y);
+        ctx.moveTo(p.hipR.x, p.hipR.y);
+        ctx.lineTo(p.kneeR.x, p.kneeR.y);
+        ctx.lineTo(p.footR.x, p.footR.y);
+        ctx.stroke();
+
+        // 腹
+        ctx.beginPath();
+        ctx.ellipse(p.abdomen.x, p.abdomen.y, p.abdomen.rx * this.scale, p.abdomen.ry * this.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 胸
+        ctx.beginPath();
+        ctx.ellipse(p.chest.x, p.chest.y, p.chest.rx * this.scale, p.chest.ry * this.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 头
+        ctx.beginPath();
+        ctx.arc(p.head.x, p.head.y, p.head.r * this.scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 双臂 (上臂 → 前臂 → 手)
+        // 左
+        ctx.beginPath();
+        ctx.moveTo(p.chest.x - 20 * f(), p.chest.y);
+        ctx.lineTo(p.shoulderL.x, p.shoulderL.y);
+        ctx.lineTo(p.elbowL.x, p.elbowL.y);
+        ctx.lineTo(p.handL.x, p.handL.y);
+        ctx.stroke();
+        // 右
+        ctx.beginPath();
+        ctx.moveTo(p.chest.x + 20 * f(), p.chest.y);
+        ctx.lineTo(p.shoulderR.x, p.shoulderR.y);
+        ctx.lineTo(p.elbowR.x, p.elbowR.y);
+        ctx.lineTo(p.handR.x, p.handR.y);
+        ctx.stroke();
+
+        function f() { return 1; } // 闭包, 避免 shadow
+
+        // 老虎的额外描边 (区分武松)
+        if (isTiger) {
+          ctx.strokeStyle = '#6B1515';
+          ctx.lineWidth = 2 * this.scale;
+          ctx.beginPath();
+          ctx.ellipse(p.chest.x, p.chest.y, p.chest.rx, p.chest.ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(p.head.x, p.head.y, p.head.r, 0, Math.PI * 2);
+          ctx.stroke();
+          // 王字 (额头三横)
+          ctx.strokeStyle = '#0A0A0A';
+          ctx.lineWidth = 2;
+          for (let i = 0; i < 3; i++) {
+            ctx.beginPath();
+            ctx.moveTo(p.head.x - 10, p.head.y - 10 + i * 7);
+            ctx.lineTo(p.head.x + 10, p.head.y - 10 + i * 7);
+            ctx.stroke();
+          }
+          // 蓄力提示
+          if (this.windup) {
+            const blink = Math.floor(Date.now() / 200) % 2 === 0;
+            if (blink) {
+              ctx.fillStyle = '#FFD700';
+              ctx.strokeStyle = '#0A0A0A';
+              ctx.lineWidth = 2;
+              ctx.font = 'bold 36px sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.strokeText('!', p.head.x, p.head.y - 50);
+              ctx.fillText('!', p.head.x, p.head.y - 50);
+            }
+          }
+        }
+
+        // 稻草人特征
+        if (isStraw) {
+          // 草帽 (头顶小三角)
+          ctx.fillStyle = '#8B7E5C';
+          ctx.beginPath();
+          ctx.moveTo(p.head.x, p.head.y - 35);
+          ctx.lineTo(p.head.x - 25, p.head.y - 5);
+          ctx.lineTo(p.head.x + 25, p.head.y - 5);
+          ctx.closePath();
+          ctx.fill();
+          // 草绳 X (胸腹)
+          ctx.strokeStyle = '#8B7E5C';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(p.chest.x - 20, p.chest.y + 30);
+          ctx.lineTo(p.chest.x + 20, p.chest.y - 10);
+          ctx.moveTo(p.chest.x + 20, p.chest.y + 30);
+          ctx.lineTo(p.chest.x - 20, p.chest.y - 10);
+          ctx.stroke();
+        }
+
+        // 武松的哨棒
+        if (this.name === 'wusong') {
+          ctx.strokeStyle = this.stickBroken ? '#5A3A0A' : '#8B6914';
+          ctx.lineWidth = this.stickBroken ? 6 : 4;
+          ctx.beginPath();
+          ctx.moveTo(p.handR.x, p.handR.y);
+          const tipX = p.handR.x + (50 * this.stickLen) * this.facing;
+          const tipY = p.handR.y - 30;
+          ctx.lineTo(tipX, tipY);
+          ctx.stroke();
+          // 折断的额外残端
+          if (this.stickBroken) {
+            ctx.beginPath();
+            ctx.moveTo(p.handR.x, p.handR.y);
+            ctx.lineTo(p.handR.x + 18 * this.facing, p.handR.y - 8);
+            ctx.stroke();
+          }
+          ctx.lineWidth = 5 * this.scale;
+          ctx.strokeStyle = fill;
+        }
+
+        // 受击 / 攻击光效
+        if (this.attacking && this.attackTimer > 0) {
+          ctx.fillStyle = this.attackType === 'heavy'
+            ? 'rgba(255, 107, 53, 0.35)'
+            : 'rgba(255, 215, 0, 0.3)';
+          ctx.beginPath();
+          const hx = p.handR.x + 30 * this.facing;
+          const radius = this.attackType === 'heavy' ? 70 : 50;
+          ctx.arc(hx, p.handR.y, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 醉态: 红色光晕
+        if (this.drunk > 0) {
+          ctx.save();
+          ctx.globalAlpha = this.drunk * 0.4;
+          ctx.fillStyle = 'rgba(255, 80, 80, 0.6)';
+          ctx.beginPath();
+          ctx.arc(p.head.x, p.head.y, p.head.r * 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        ctx.restore();
+      }
+
+      update(dt) {
+        this.vy += 0.6;
+        this.x += this.vx;
+        this.y += this.vy;
+        const ground = this.groundY || 400;
+        if (this.y > ground) {
+          this.y = ground;
+          this.vy = 0;
+        }
+        if (this.attackTimer > 0) {
+          this.attackTimer -= dt;
+          if (this.attackTimer <= 0) {
+            this.attacking = false;
+            this.attackTimer = 0;
+          }
+        }
+      }
+
+      attack(duration = 200, type = 'light') {
+        this.attacking = true;
+        this.attackType = type;
+        this.attackTimer = duration;
+        this.action = type === 'heavy' ? 'attack_heavy' : 'attack_light';
+      }
+
+      // 命中检测
+      hitTarget(target) {
+        if (!this.attacking || this.attackTimer < 100) return false;
+        const p = this.getWorldParts();
+        const hx = p.handR.x + 30 * this.facing;
+        const hy = p.handR.y;
+        const dx = hx - target.x;
+        const dy = hy - target.y;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist < 80 && this.facing !== target.facing) return true;
+        return false;
+      }
+    }
+
+    // ====================================================================
+    // 老虎 AI — 4 字诀 (扑剪掀翻)
+    // 来源 wiki: shadow-puppet-anatomy "一扑、二剪、三掀、四翻"
+    // ====================================================================
+    class TigerAI {
+      constructor(tiger) {
+        this.tiger = tiger;
+        this.state = 'WANDER';
+        this.stateTimer = 0;
+        this.windupDuration = 800;
+        this.currentMove = '扑';
+        this.pounceY = 0;
+      }
+
+      update(dt, wusong) {
+        this.stateTimer += dt;
+        this.tiger.vx = 0;
+        this.tiger.windup = false;
+        this.tiger.pounceY = this.pounceY;
+
+        switch (this.state) {
+          case 'WANDER': {
+            const dir = wusong.x > this.tiger.x ? 1 : -1;
+            this.tiger.facing = -dir;
+            this.tiger.vx = dir * 1.0;
+            this.tiger.action = 'walk';
+            const dist = Math.abs(wusong.x - this.tiger.x);
+            if (dist < 200) {
+              this.transition('WINDUP');
+            }
+            break;
+          }
+          case 'WINDUP': {
+            this.tiger.vx = 0;
+            this.tiger.windup = true;
+            this.tiger.action = 'idle';
+            if (this.stateTimer > this.windupDuration) {
+              this.transition('POUNCE');
+            }
+            break;
+          }
+          case 'POUNCE': {
+            this.tiger.windup = false;
+            this.tiger.action = 'attack_heavy';
+            const pDir = wusong.x > this.tiger.x ? 1 : -1;
+            this.tiger.facing = -pDir;
+            this.tiger.vx = pDir * 7;
+            // 跳跃弧线
+            this.pounceY = -30 * Math.sin((this.stateTimer / 400) * Math.PI);
+            if (this.stateTimer > 400) {
+              this.pounceY = 0;
+              this.transition('RECOVER');
+            }
+            break;
+          }
+          case 'SWIPE': {
+            // 剪: 横向爪击 (简单实现: 快速侧向位移)
+            this.tiger.windup = false;
+            this.tiger.action = 'attack_light';
+            const sDir = wusong.x > this.tiger.x ? 1 : -1;
+            this.tiger.facing = -sDir;
+            this.tiger.vx = sDir * 4;
+            if (this.stateTimer > 300) this.transition('RECOVER');
+            break;
+          }
+          case 'LEAP': {
+            // 掀: 跃起抓击
+            this.tiger.windup = false;
+            this.tiger.action = 'attack_heavy';
+            const lDir = wusong.x > this.tiger.x ? 1 : -1;
+            this.tiger.facing = -lDir;
+            this.tiger.vx = lDir * 3;
+            this.pounceY = -50 * Math.sin((this.stateTimer / 500) * Math.PI);
+            if (this.stateTimer > 500) {
+              this.pounceY = 0;
+              this.transition('RECOVER');
+            }
+            break;
+          }
+          case 'FLIP': {
+            // 翻: 倒地翻身 (受击反馈)
+            this.tiger.windup = false;
+            this.tiger.action = 'hit';
+            this.tiger.vx = 0;
+            if (this.stateTimer > 600) this.transition('WANDER');
+            break;
+          }
+          case 'RECOVER': {
+            this.tiger.windup = false;
+            this.tiger.vx = 0;
+            this.tiger.action = 'idle';
+            if (this.stateTimer > 500) {
+              this.transition('WANDER');
+            }
+            break;
+          }
+        }
+      }
+
+      transition(newState) {
+        this.state = newState;
+        this.stateTimer = 0;
+        // 选 4 字诀之一
+        const moves = ['POUNCE', 'SWIPE', 'LEAP', 'FLIP'];
+        if (newState === 'WINDUP') {
+          // 选字诀 (除 FLIP 之外)
+          this.currentMove = ['扑','剪','掀','翻'][Math.floor(Math.random() * 4)];
+          this.windupDuration = 600 + Math.random() * 400;
+          // 显示字
+          tigerActionEl.textContent = this.currentMove;
+          tigerActionEl.classList.add('show');
+          setTimeout(() => tigerActionEl.classList.remove('show'), 700);
+          // 决定接下来进入哪个状态
+          this.nextMove = (this.currentMove === '扑') ? 'POUNCE'
+                       : (this.currentMove === '剪') ? 'SWIPE'
+                       : (this.currentMove === '掀') ? 'LEAP'
+                       : 'FLIP';
+        }
+        if (newState === 'POUNCE' || newState === 'SWIPE' || newState === 'LEAP') {
+          this.tiger.attack(newState === 'SWIPE' ? 300 : 450, 'heavy');
+        }
+        if (newState === 'WINDUP') {
+          // 真正进入下一状态的逻辑延迟到蓄力结束
+          setTimeout(() => {
+            if (this.state === 'WINDUP') this.transition(this.nextMove);
+          }, this.windupDuration);
+        }
+      }
+    }
+
+    // ====================================================================
+    // 稻草人 — 静态被攻击目标
+    // ====================================================================
+    class Strawman extends Puppet {
+      constructor(opts) {
+        super({ ...opts, name: 'strawman', hp: 60, maxHp: 60 });
+        this.partKeys = ['head', 'larm', 'rarm', 'body', 'legs'];
+        this.partHp = { head: 12, larm: 12, rarm: 12, body: 12, legs: 12 };
+        this.sway = 0;
+      }
+      hitTarget(target) {
+        // 稻草人只在被攻击时检测谁打了它
+        return false;
+      }
+      // 稻草人被击中某个部位
+      takePartHit(part, dmg) {
+        if (this.partHp[part] === undefined) return false;
+        this.partHp[part] = Math.max(0, this.partHp[part] - dmg);
+        this.hp = Math.max(0, this.hp - dmg);
+        this.hitFlash = 1.0;
+        return this.partHp[part] === 0;
+      }
+      isDispersed() {
+        return this.hp <= 0;
+      }
+    }
+
+    // ====================================================================
+    // QTE 控制器 (第 1 幕)
+    // ====================================================================
+    class QTEController {
+      constructor() {
+        this.bowls = 0;          // 累计喝完
+        this.target = 18;
+        this.active = false;
+        this.angle = 0;          // 0..2π
+        this.speed = 0.05;       // 弧度/帧, 随碗数加快
+        this.hitWindow = 0.18;   // 弧度宽 (16% 圈)
+        this.hitAngle = Math.PI; // 起始命中区位置
+        this.lastResult = null;  // 'hit' | 'miss' | null
+        this.resultTimer = 0;
+        this.timer = 0;
+      }
+
+      start() {
+        this.active = true;
+        this.bowls = 0;
+        this.angle = 0;
+        this.timer = 0;
+        this.updateSpeed();
+      }
+
+      stop() {
+        this.active = false;
+      }
+
+      updateSpeed() {
+        // 前 5 碗慢 (0.04), 6-12 碗中 (0.06), 13-18 碗快 (0.08)
+        if (this.bowls < 5) this.speed = 0.04;
+        else if (this.bowls < 12) this.speed = 0.06;
+        else this.speed = 0.08;
+      }
+
+      update(dt) {
+        if (!this.active) return;
+        this.angle = (this.angle + this.speed * (dt / 16.67)) % (Math.PI * 2);
+        this.timer += dt;
+        if (this.lastResult) {
+          this.resultTimer += dt;
+          if (this.resultTimer > 600) {
+            this.lastResult = null;
+            this.resultTimer = 0;
+          }
+        }
+        qteRingEl.style.strokeDashoffset = -(this.angle / (Math.PI * 2)) * 816.8;
+        // 命中区 path
+        const a0 = this.hitAngle - this.hitWindow;
+        const a1 = this.hitAngle + this.hitWindow;
+        const r = 105;
+        const x0 = Math.cos(a0) * r, y0 = Math.sin(a0) * r;
+        const x1 = Math.cos(a1) * r, y1 = Math.sin(a1) * r;
+        qteHitZoneEl.setAttribute('d', `M0,0 L${x0},${y0} A${r},${r} 0 0,1 ${x1},${y1} Z`);
+        qteTextEl.textContent = `${this.bowls}/${this.target}`;
+      }
+
+      tryHit() {
+        if (!this.active || this.lastResult) return;
+        const diff = Math.abs(this.normalizeAngle(this.angle - this.hitAngle));
+        if (diff < this.hitWindow) {
+          this.bowls++;
+          this.lastResult = 'hit';
+          wusong.drunk = Math.min(1, this.bowls / this.target);
+          this.updateSpeed();
+          if (this.bowls >= this.target) {
+            // 通关
+            this.stop();
+            qteUiEl.classList.remove('show');
+            setTimeout(() => transitionToAct(2), 800);
+          }
+        } else {
+          this.lastResult = 'miss';
+        }
+      }
+
+      normalizeAngle(a) {
+        while (a > Math.PI) a -= Math.PI * 2;
+        while (a < -Math.PI) a += Math.PI * 2;
+        return a;
+      }
+    }
+
+    // ====================================================================
+    // 场景渲染 (每幕背景)
+    // ====================================================================
+    function drawInnBackdrop() {
+      // 第 1 幕: 酒店 — 暖橙深棕
+      const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      g.addColorStop(0, '#3D1A0A');
+      g.addColorStop(0.5, '#5A2410');
+      g.addColorStop(1, '#1A0A05');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 油灯光晕
+      const lampGrad = ctx.createRadialGradient(canvas.width * 0.2, canvas.height * 0.3, 10, canvas.width * 0.2, canvas.height * 0.3, 300);
+      lampGrad.addColorStop(0, 'rgba(255, 180, 60, 0.4)');
+      lampGrad.addColorStop(1, 'rgba(255, 180, 60, 0)');
+      ctx.fillStyle = lampGrad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 远景酒客剪影
+      ctx.fillStyle = 'rgba(20, 5, 5, 0.5)';
+      for (let i = 0; i < 5; i++) {
+        const x = canvas.width * 0.4 + i * 60;
+        const y = canvas.height * 0.6;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 18, 35, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x, y - 35, 12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 中景: 酒坛
+      const jarX = canvas.width * 0.65;
+      const jarY = canvas.height * 0.55;
+      ctx.fillStyle = '#0A0A0A';
+      ctx.beginPath();
+      ctx.ellipse(jarX, jarY, 30, 40, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(jarX - 80, jarY, 25, 35, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 招牌 "三碗不过冈"
+      const signX = canvas.width * 0.1, signY = canvas.height * 0.15;
+      ctx.fillStyle = '#1A0A05';
+      ctx.fillRect(signX - 100, signY - 24, 200, 48);
+      ctx.strokeStyle = '#8B6914';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(signX - 100, signY - 24, 200, 48);
+      ctx.fillStyle = '#FFD700';
+      ctx.font = 'bold 28px "ZCOOL QingKe HuangYou", "STKaiti", "KaiTi", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('三碗不过冈', signX, signY);
+    }
+
+    function drawInnTable() {
+      // 桌面 (武松坐在桌前)
+      const ground = canvas.height * 0.7;
+      // 桌
+      const tableX = canvas.width * 0.5;
+      ctx.fillStyle = '#1A0A05';
+      ctx.fillRect(tableX - 120, ground - 50, 240, 15);
+      ctx.fillRect(tableX - 100, ground - 35, 8, 35);
+      ctx.fillRect(tableX + 92, ground - 35, 8, 35);
+
+      // 武松坐在桌后
+      wusong.x = tableX;
+      wusong.y = ground - 70;
+      wusong.render(ctx);
+
+      // 桌上的酒碗 (QTE 中心指示)
+      ctx.fillStyle = '#0A0A0A';
+      ctx.beginPath();
+      ctx.ellipse(tableX, ground - 60, 18, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#8B6914';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    function drawMountainBackdrop() {
+      // 第 2 幕: 景阳冈山路 — 深绿灰蓝月光
+      const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      g.addColorStop(0, '#0A1424');
+      g.addColorStop(0.6, '#1A2438');
+      g.addColorStop(1, '#0A0A14');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 月亮
+      const mx = canvas.width * 0.75, my = canvas.height * 0.2;
+      const moonGlow = ctx.createRadialGradient(mx, my, 5, mx, my, 120);
+      moonGlow.addColorStop(0, 'rgba(232, 240, 255, 0.7)');
+      moonGlow.addColorStop(1, 'rgba(232, 240, 255, 0)');
+      ctx.fillStyle = moonGlow;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#E8F0FF';
+      ctx.beginPath();
+      ctx.arc(mx, my, 30, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 远景山脉 (简化的 SVG-like path)
+      const ground = canvas.height * 0.7;
+      ctx.fillStyle = 'rgba(45, 45, 45, 0.7)';
+      ctx.beginPath();
+      ctx.moveTo(0, ground);
+      ctx.bezierCurveTo(canvas.width * 0.2, ground - 80, canvas.width * 0.4, ground - 30, canvas.width * 0.5, ground - 100);
+      ctx.bezierCurveTo(canvas.width * 0.6, ground - 150, canvas.width * 0.8, ground - 60, canvas.width, ground - 90);
+      ctx.lineTo(canvas.width, ground);
+      ctx.closePath();
+      ctx.fill();
+
+      // 中景山脉
+      ctx.fillStyle = 'rgba(30, 30, 30, 0.9)';
+      ctx.beginPath();
+      ctx.moveTo(0, ground);
+      ctx.bezierCurveTo(canvas.width * 0.3, ground - 50, canvas.width * 0.5, ground - 80, canvas.width * 0.7, ground - 40);
+      ctx.bezierCurveTo(canvas.width * 0.85, ground - 20, canvas.width * 0.95, ground - 60, canvas.width, ground - 30);
+      ctx.lineTo(canvas.width, ground);
+      ctx.closePath();
+      ctx.fill();
+
+      // 灯笼 (摇晃)
+      const lanternX = canvas.width * 0.3 + Math.sin(Date.now() / 600) * 15;
+      const lanternY = canvas.height * 0.4;
+      const lg = ctx.createRadialGradient(lanternX, lanternY, 5, lanternX, lanternY, 80);
+      lg.addColorStop(0, 'rgba(255, 100, 30, 0.5)');
+      lg.addColorStop(1, 'rgba(255, 100, 30, 0)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#FF6B35';
+      ctx.beginPath();
+      ctx.ellipse(lanternX, lanternY, 12, 16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawStrawmanScene() {
+      // 第 3 幕: 稻草人 — 山顶空地
+      const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      g.addColorStop(0, '#3D3528');
+      g.addColorStop(1, '#1A1408');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 远景山顶
+      const ground = canvas.height * 0.7;
+      ctx.fillStyle = 'rgba(60, 50, 40, 0.6)';
+      ctx.beginPath();
+      ctx.moveTo(0, ground - 20);
+      ctx.lineTo(canvas.width * 0.3, ground - 60);
+      ctx.lineTo(canvas.width * 0.6, ground - 30);
+      ctx.lineTo(canvas.width, ground - 50);
+      ctx.lineTo(canvas.width, ground);
+      ctx.lineTo(0, ground);
+      ctx.closePath();
+      ctx.fill();
+
+      // 前景草丛（代替之前的 60x25 黑色椭圆）
+      // 3 簇小草，分布在前景
+      ctx.strokeStyle = '#2A2014';
+      ctx.lineWidth = 2;
+      const grassSpots = [
+        canvas.width * 0.05, canvas.width * 0.15, canvas.width * 0.85, canvas.width * 0.95
+      ];
+      for (const gx of grassSpots) {
+        for (let i = -2; i <= 2; i++) {
+          const x = gx + i * 4;
+          const h = 8 + Math.abs(i) * 2;
+          ctx.beginPath();
+          ctx.moveTo(x, ground + 4);
+          ctx.lineTo(x + (i % 2 === 0 ? 2 : -2), ground + 4 - h);
+          ctx.stroke();
+        }
+      }
+      // 远景小石头（很轻，半透）
+      ctx.fillStyle = 'rgba(20, 15, 8, 0.5)';
+      ctx.beginPath();
+      ctx.ellipse(canvas.width * 0.25, ground + 2, 18, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(canvas.width * 0.7, ground + 2, 14, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawTigerScene() {
+      // 第 4 幕: 景阳冈打虎 — 深红暖黄月光紧张
+      const ground = canvas.height * 0.7;
+      const grad = ctx.createRadialGradient(canvas.width/2, ground - 100, 50, canvas.width/2, ground - 100, canvas.width * 0.6);
+      grad.addColorStop(0, 'rgba(245, 166, 35, 0.18)');
+      grad.addColorStop(1, 'rgba(245, 166, 35, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 幕布
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      for (let i = 0; i < 8; i++) {
+        const x = (canvas.width / 8) * i + (canvas.width / 16);
+        ctx.beginPath();
+        ctx.moveTo(x - 20, 0);
+        ctx.lineTo(x + 20, 0);
+        ctx.lineTo(x + 30, ground);
+        ctx.lineTo(x - 30, ground);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = '#0A0A0A';
+      ctx.fillRect(0, ground, canvas.width, canvas.height - ground);
+
+      // 月光
+      const mx = canvas.width * 0.5, my = canvas.height * 0.15;
+      const mg = ctx.createRadialGradient(mx, my, 5, mx, my, 200);
+      mg.addColorStop(0, 'rgba(232, 240, 255, 0.5)');
+      mg.addColorStop(1, 'rgba(232, 240, 255, 0)');
+      ctx.fillStyle = mg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#E8F0FF';
+      ctx.beginPath();
+      ctx.arc(mx, my, 25, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 火把 (暖橙副光)
+      const fx = canvas.width * 0.15, fy = canvas.height * 0.5;
+      const fg = ctx.createRadialGradient(fx, fy, 5, fx, fy, 150);
+      fg.addColorStop(0, 'rgba(255, 107, 53, 0.4)');
+      fg.addColorStop(1, 'rgba(255, 107, 53, 0)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#FF6B35';
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 8, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 屏幕震动
+    function shake() {
+      canvas.classList.remove('shake');
+      void canvas.offsetWidth;
+      canvas.classList.add('shake');
+    }
+
+    // ====================================================================
+    // 启动 / 主循环
+    // ====================================================================
+    let wusong, tiger, tigerAI, strawman;
+    let qte;
+    let last;
+    const camera = { x: 0, y: 0 };
+
+    function startAct(actNum) {
+      state.phase = 'PLAYING';
+      state.act = actNum;
+      setActIndicator();
+      qteUiEl.classList.remove('show');
+      gameOverEl.classList.remove('show');
+      rodHintEl.style.display = '';
+
+      const a = ACTS[actNum - 1];
+      const ground = canvas.height * 0.7;
+
+      // 根据幕次切换血条/标签可见性
+      const tigerHpBar = document.querySelector('.health-bar.right');
+      if (a.type === 'QTE') {
+        // 第 1 幕：QTE 阶段没有老虎，隐藏血条
+        tigerHpBar.style.display = 'none';
+        labelRightEl.textContent = '';
+      } else {
+        tigerHpBar.style.display = '';
+      }
+
+      if (a.type === 'QTE') {
+        // 第 1 幕
+        wusong = new Puppet({ name: 'wusong', x: canvas.width * 0.5, y: ground - 70, hp: 100, facing: 1 });
+        wusong.groundY = ground - 70;
+        wusong.drunk = 0;
+        qte = new QTEController();
+        qte.start();
+        qteUiEl.classList.add('show');
+        rodHintEl.innerHTML = '<span><span class="key">J</span> 在黄圈按 · 错则酒洒</span>';
+      } else if (a.type === 'SCROLL') {
+        // 第 2 幕: 极简实现 (3 步 placeholder, 玩家按键后即过)
+        wusong = new Puppet({ name: 'wusong', x: canvas.width * 0.2, y: ground, hp: 100, facing: 1 });
+        wusong.groundY = ground;
+        state.scrollProgress = 0;
+        rodHintEl.innerHTML = '<span><span class="key">D</span> 前进 · <span class="key">A</span> 后退 · <span class="key">J</span> 跳过路障</span>';
+        // 自动推进 (简化: 5 秒后过场)
+        setTimeout(() => transitionToAct(3), 5000);
+      } else if (a.type === 'TRAINING') {
+        // 第 3 幕: 稻草人
+        wusong = new Puppet({ name: 'wusong', x: canvas.width * 0.3, y: ground, hp: 100, facing: 1 });
+        wusong.groundY = ground;
+        strawman = new Strawman({ name: 'strawman', x: canvas.width * 0.65, y: ground, facing: -1 });
+        strawman.groundY = ground;
+        tigerAI = null;
+        rodHintEl.innerHTML = '<span><span class="key">A/D</span> 移动</span><span><span class="key">J</span> 攻击</span><span><span class="key">K</span> 重击</span>';
+        labelLeftEl.textContent = '武 松';
+        labelRightEl.textContent = '稻 草 人';
+        document.getElementById('tiger-hp').style.width = '100%';
+        updateHpBars();
+        document.querySelector('.health-bar.right').style.display = '';
+      } else if (a.type === 'BOSS') {
+        // 第 4 幕: 打虎
+        wusong = new Puppet({ name: 'wusong', x: canvas.width * 0.25, y: ground, hp: 100, facing: 1 });
+        wusong.groundY = ground;
+        tiger  = new Puppet({ name: 'tiger',  x: canvas.width * 0.75, y: ground, hp: 100, facing: -1, scale: 1.4 });
+        tiger.groundY = ground;
+        tigerAI = new TigerAI(tiger);
+        strawman = null;
+        rodHintEl.innerHTML = '<span><span class="key">A/D</span> 移动</span><span><span class="key">J</span> 攻击</span><span><span class="key">K</span> 重击</span><span><span class="key">W</span> 跳</span>';
+        labelLeftEl.textContent = '武 松';
+        labelRightEl.textContent = '老 虎';
+        document.getElementById('wusong-hp').style.width = '100%';
+        document.getElementById('tiger-hp').style.width = '100%';
+        updateHpBars();
+        document.querySelector('.health-bar.right').style.display = '';
+      }
+    }
+
+    function updateHpBars() {
+      if (wusong) document.getElementById('wusong-hp').style.width = (wusong.hp / wusong.maxHp * 100) + '%';
+      if (tiger) document.getElementById('tiger-hp').style.width = (tiger.hp / tiger.maxHp * 100) + '%';
+      if (strawman) document.getElementById('tiger-hp').style.width = (strawman.hp / strawman.maxHp * 100) + '%';
+    }
+
+    function frame(now) {
+      requestAnimationFrame(frame);
+      pollGamepad();
+      const dt = Math.min(now - last, 50);
+      last = now;
+
+      // 阶段
+      if (state.phase === 'PLAYING') {
+        const a = ACTS[state.act - 1];
+        if (a.type === 'QTE') {
+          qte.update(dt);
+          // 接受 QTE 按键
+          if (inputAttack() && !qte._lastKey) {
+            qte.tryHit();
+          }
+          qte._lastKey = inputAttack();
+        } else if (a.type === 'SCROLL') {
+          const axis = inputAxis();
+          if (axis.x !== 0) {
+            wusong.vx = axis.x * 3;
+            wusong.facing = axis.x > 0 ? 1 : -1;
+            wusong.action = 'walk';
+          } else {
+            wusong.vx = 0;
+            wusong.action = 'idle';
+          }
+          wusong.update(dt);
+        } else if (a.type === 'TRAINING') {
+          const axis = inputAxis();
+          wusong.vx = axis.x * 4;
+          if (axis.x !== 0) wusong.facing = axis.x > 0 ? 1 : -1;
+          if (inputAttack() && !wusong.attacking) wusong.attack(220, 'light');
+          if (inputHeavyAttack() && !wusong.attacking) wusong.attack(450, 'heavy');
+          wusong.update(dt);
+          strawman.update(dt);
+          // 命中稻草人
+          if (wusong.hitTarget(strawman)) {
+            strawman.takePartHit('body', 6);
+            shake();
+            if (strawman.isDispersed()) {
+              setTimeout(() => transitionToAct(4), 1500);
+            }
+          }
+          wusong.x = Math.max(50, Math.min(canvas.width - 50, wusong.x));
+          updateHpBars();
+        } else if (a.type === 'BOSS') {
+          // 武松
+          const axis = inputAxis();
+          wusong.vx = axis.x * 5;
+          if (axis.x !== 0) wusong.facing = axis.x > 0 ? 1 : -1;
+          if (inputJump() && wusong.y >= canvas.height * 0.7 - 1) {
+            wusong.vy = -14;
+          }
+          if (inputAttack() && !wusong.attacking) wusong.attack(220, 'light');
+          if (inputHeavyAttack() && !wusong.attacking) wusong.attack(450, 'heavy');
+
+          // 老虎
+          tigerAI.update(dt, wusong);
+
+          wusong.update(dt);
+          tiger.update(dt);
+
+          // 命中
+          if (wusong.hitTarget(tiger) && !tiger.isDead()) {
+            const dmg = wusong.stickBroken ? 4 : 8;
+            tiger.takeHit(dmg, wusong.facing * 3);
+            shake();
+            // 哨棒有概率折断 (累计攻击 8 次后必断)
+            if (!wusong.stickBroken && tiger.hp < tiger.maxHp * 0.5) {
+              wusong.breakStick();
+            }
+          }
+          if (tiger.hitTarget(wusong) && !wusong.isDead()) {
+            wusong.takeHit(4, tiger.facing * 2.5);
+            shake();
+          }
+
+          wusong.x = Math.max(50, Math.min(canvas.width - 50, wusong.x));
+          tiger.x = Math.max(50, Math.min(canvas.width - 50, tiger.x));
+          updateHpBars();
+
+          // 胜负
+          if (tiger.isDead()) {
+            state.phase = 'ACT_END';
+            setTimeout(() => endGame(true), 1500);
+          } else if (wusong.isDead()) {
+            state.phase = 'ACT_END';
+            setTimeout(() => endGame(false), 1500);
+          }
+        }
+      }
+
+      // 渲染
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const a = ACTS[state.act - 1];
+
+      if (state.phase !== 'NARRATION') {
+        if (a.type === 'QTE') {
+          drawInnBackdrop();
+          drawInnTable();
+        } else if (a.type === 'SCROLL') {
+          drawMountainBackdrop();
+          if (wusong) wusong.render(ctx);
+        } else if (a.type === 'TRAINING') {
+          drawStrawmanScene();
+          if (strawman) strawman.render(ctx);
+          if (wusong) wusong.render(ctx);
+        } else if (a.type === 'BOSS') {
+          drawTigerScene();
+          if (tiger) tiger.render(ctx);
+          if (wusong) wusong.render(ctx);
+        }
+      } else {
+        // 念白阶段: 全黑背景
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+
+    // ====================================================================
+    // 引导
+    // ====================================================================
+    last = performance.now();
+    setActIndicator();
+    requestAnimationFrame(frame);
+
+    // 启动: 开场幕布关闭 + 念白
+    setTimeout(() => {
+      transitionToAct(1);
+    }, 300);
+
+    // 全局调试钩子
+    window.__game = {
+      get state() { return state; },
+      get w() { return wusong; },
+      get t() { return tiger; },
+      get qte() { return qte; },
+      transitionToAct
+    };
+  })();
+  </script>
+</body>
+</html>

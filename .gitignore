@@ -1,0 +1,39 @@
+# ===== Claude Code 工作目录 =====
+.claude/
+*.claude/
+
+# ===== 系统 / 编辑器 =====
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ===== AIGC 大文件（19MB，再生能力强）=====
+raw/aigc-output/
+!raw/aigc-output/README.md
+
+# ===== 数字博物馆素材（4MB，版权不清）=====
+raw/数字化博物馆/
+
+# ===== 临时 / 缓存 =====
+*.tmp
+*.bak
+*.log
+.cache/
+__pycache__/
+*.pyc
+node_modules/
+
+# ===== 历史 / 备份 =====
+ShadowStage/game_v01.html
+ShadowStage/_backup/
+*.bak.html
+*.v0.1.html
+
+# ===== 截图 / 媒体暂存 =====
+/tmp/
+*.tmp.png
+gstack-screenshots/
+.gstack/
