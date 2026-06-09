@@ -511,6 +511,8 @@
         img.onload = () => {
           AIGC.charImages[name] = img;
           AIGC.charLoaded[name] = true;
+          // 异步 build silhouette (getImageData 失败时降级到 filter 法)
+          try { buildSilhouette(name); } catch (e) { console.warn('[AIGC] buildSilhouette failed for', name, e); }
           resolve(true);
         };
         img.onerror = () => {
@@ -610,24 +612,152 @@
     }
 
     // AIGC 角色渲染: 把 AIGC 图按剪影滤镜画到 canvas 上 (覆盖在几何剪影上)
-    function renderAigcCharacter(ctx, puppet) {
-      const img = AIGC.charImages[puppet.name];
-      if (!img) return false;
-      const p = puppet.getWorldParts();
-      // 画在 puppet 中心点附近, 锚点 puppet.x/y
-      // 图源是 3D 摄影风, 用 contrast+brightness filter 在 canvas 端不可用 (ctx.filter 在新版浏览器支持)
-      // 使用 ctx.filter 缩放→全屏裁剪居中
-      const targetH = 240 * (puppet.scale || 1);
+    // 做法: 加载时把 AIGC 图处理为 luminance 阈值化的纯黑剪影 bitmap (AIGC.silhouette[name])
+    //       渲染时把剪影 cache canvas 画到目标位置, 受 hitFlash 影响可闪白
+    AIGC.silhouette = {};   // 'wusong' | 'tiger' | 'strawman' → OffscreenCanvas / HTMLCanvas
+    AIGC.silhouetteData = {}; // 'wusong' | ... → { w, h, bounds } (alpha 边界框, 用于定位)
+
+    function buildSilhouette(name) {
+      const img = AIGC.charImages[name];
+      if (!img) return;
+      // 缩放到目标高 360 (让细节可见), 保持比例
+      const targetH = 360;
       const ratio = img.naturalHeight / targetH;
-      const targetW = img.naturalWidth / ratio;
-      const dx = puppet.x - targetW / 2;
-      const dy = puppet.y - targetH * 0.65;  // 中心略偏上 (脚在 y 附近)
-      ctx.save();
-      // 滤镜: 转纯黑剪影 (v0.2 风格)
-      if (ctx.filter !== undefined) {
-        ctx.filter = 'contrast(2) brightness(0) saturate(0)';
+      const targetW = Math.round(img.naturalWidth / ratio);
+      const off = document.createElement('canvas');
+      off.width = targetW;
+      off.height = targetH;
+      const octx = off.getContext('2d');
+      octx.drawImage(img, 0, 0, targetW, targetH);
+      // 提取 ImageData 做 luminance 阈值
+      let imgData;
+      try {
+        imgData = octx.getImageData(0, 0, targetW, targetH);
+      } catch (e) {
+        // 跨域图像无法 getImageData, 退回到 filter 法
+        console.warn('[AIGC] getImageData failed for', name, '- using filter fallback');
+        AIGC.silhouette[name] = off;
+        AIGC.silhouetteData[name] = { w: targetW, h: targetH, useFilter: true };
+        return;
       }
-      ctx.drawImage(img, dx, dy, targetW, targetH);
+      const d = imgData.data;
+      // 找 luminance 阈值 (AIGC 图背景通常较亮, 角色较暗)
+      // 策略: alpha < 128 → 透明; 否则按 luminance < 130 (中灰阈值) → 黑
+      // 先扫描所有像素统计
+      let lumaSum = 0, lumaCount = 0;
+      const lumaHist = new Array(64).fill(0);
+      for (let i = 0; i < d.length; i += 4) {
+        const a = d[i+3];
+        if (a < 64) continue;
+        const r = d[i], g = d[i+1], b = d[i+2];
+        const luma = 0.299*r + 0.587*g + 0.114*b;
+        lumaSum += luma;
+        lumaCount++;
+        lumaHist[Math.min(63, Math.floor(luma / 4))]++;
+      }
+      // 自适应阈值: 取分布的 35% 百分位 (假设角色占画面 30-50%)
+      const sortedLuma = [];
+      for (let i = 0; i < d.length; i += 4) {
+        const a = d[i+3];
+        if (a < 64) continue;
+        const r = d[i], g = d[i+1], b = d[i+2];
+        sortedLuma.push(0.299*r + 0.587*g + 0.114*b);
+      }
+      sortedLuma.sort((a, b) => a - b);
+      const avgLuma = lumaCount > 0 ? lumaSum / lumaCount : 128;
+      // 阈值: 平均亮度的一半, 但最低 60, 最高 200
+      let threshold = Math.max(60, Math.min(200, avgLuma * 0.55));
+      // 如果角色明显较暗 (avgLuma 较低), 用 35 百分位
+      if (lumaCount > 100) {
+        const p35 = sortedLuma[Math.floor(sortedLuma.length * 0.35)];
+        threshold = Math.max(50, Math.min(180, p35));
+      }
+      // 应用阈值 + 重新生成 ImageData
+      for (let i = 0; i < d.length; i += 4) {
+        const a = d[i+3];
+        if (a < 64) { d[i+3] = 0; continue; }
+        const r = d[i], g = d[i+1], b = d[i+2];
+        const luma = 0.299*r + 0.587*g + 0.114*b;
+        if (luma < threshold) {
+          // 角色区域 → 黑
+          d[i] = 0; d[i+1] = 0; d[i+2] = 0; d[i+3] = 255;
+        } else {
+          // 背景 → 透明
+          d[i+3] = 0;
+        }
+      }
+      octx.putImageData(imgData, 0, 0);
+      // 计算 bounding box
+      let minX = targetW, maxX = 0, minY = targetH, maxY = 0, hasPx = false;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i+3] > 0) {
+          hasPx = true;
+          const px = (i / 4) % targetW;
+          const py = Math.floor((i / 4) / targetW);
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+        }
+      }
+      AIGC.silhouette[name] = off;
+      AIGC.silhouetteData[name] = {
+        w: targetW, h: targetH,
+        bounds: hasPx ? { x: minX, y: minY, w: maxX - minX, h: maxY - minY } : null,
+        threshold
+      };
+      console.log(`[AIGC] silhouette ${name}: ${targetW}x${targetH}, threshold=${threshold.toFixed(0)}, bounds=`, AIGC.silhouetteData[name].bounds);
+    }
+
+    function buildAllSilhouettes() {
+      for (const name of ['wusong', 'tiger', 'strawman']) {
+        if (AIGC.charLoaded[name] && AIGC.charImages[name]) {
+          buildSilhouette(name);
+        }
+      }
+    }
+
+    function renderAigcCharacter(ctx, puppet) {
+      const sil = AIGC.silhouette[puppet.name];
+      const data = AIGC.silhouetteData[puppet.name];
+      if (!sil || !data) return false;
+      // AIGC 图源里角色占画面比例小, 用 1.6x 放大让 silhouette 接近 v0.2 几何剪影的视觉大小
+      const scale = (puppet.scale || 1) * 1.6;
+      // 渲染高度 = bounds 高度 (裁掉空白) × scale
+      let renderH, renderW;
+      if (data.bounds) {
+        renderH = data.bounds.h * scale;
+        renderW = data.bounds.w * scale;
+      } else {
+        renderH = data.h * scale;
+        renderW = data.w * scale;
+      }
+      // 锚点: 角色脚部 (puppet.x, puppet.y)
+      const dx = puppet.x - (data.bounds ? (data.bounds.x + data.bounds.w / 2) : data.w / 2) * scale;
+      const dy = puppet.y - renderH;
+      // facing 控制镜像
+      ctx.save();
+      if (puppet.facing === -1) {
+        ctx.translate(puppet.x * 2, 0);
+        ctx.scale(-1, 1);
+      }
+      const actualDx = puppet.facing === -1 ? (2 * puppet.x - dx - renderW) : dx;
+      if (data.useFilter) {
+        // 跨域图像 fallback: 用 ctx.filter
+        if (ctx.filter !== undefined) {
+          ctx.filter = 'contrast(2) brightness(0) saturate(0)';
+        }
+        ctx.drawImage(sil, actualDx, dy, renderW, renderH);
+      } else {
+        // 阈值化剪影 → 直接画 (纯黑)
+        if (puppet.hitFlash > 0) {
+          ctx.drawImage(sil, actualDx, dy, renderW, renderH);
+          ctx.fillStyle = `rgba(255, 255, 255, ${puppet.hitFlash})`;
+          ctx.fillRect(actualDx, dy, renderW, renderH);
+        } else {
+          ctx.drawImage(sil, actualDx, dy, renderW, renderH);
+        }
+      }
       ctx.restore();
       return true;
     }
@@ -1816,8 +1946,12 @@
         } else if (a.type === 'TRAINING') {
           drawStrawmanScene();
           if (strawman) {
-            strawman.render(ctx);
-            renderAigcCharacter(ctx, strawman);
+            // AIGC 剪影替代几何剪影
+            if (AIGC.silhouette.strawman) {
+              renderAigcCharacter(ctx, strawman);
+            } else {
+              strawman.render(ctx);
+            }
           }
           if (wusong) {
             wusong.render(ctx);
@@ -1826,8 +1960,12 @@
         } else if (a.type === 'BOSS') {
           drawTigerScene();
           if (tiger) {
-            tiger.render(ctx);
-            renderAigcCharacter(ctx, tiger);
+            // AIGC 剪影替代几何剪影
+            if (AIGC.silhouette.tiger) {
+              renderAigcCharacter(ctx, tiger);
+            } else {
+              tiger.render(ctx);
+            }
           }
           if (wusong) {
             wusong.render(ctx);
